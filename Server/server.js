@@ -9,7 +9,7 @@ const app = express();
 const PORT = Number(process.env.PORT) || 3002;
 const frontendUrl = (process.env.FRONTEND_URL || "").trim().replace(/\/+$/, "");
 const NEBIUS_API_KEY = process.env.NEBIUS_API_KEY;
-const MODEL = process.env.NEBIUS_MODEL || "deepseek-ai/DeepSeek-V4-Pro";
+const MODEL = process.env.NEBIUS_MODEL || "deepseek-ai/DeepSeek-V4.1-Flash-1017-fast";
 
 if (!NEBIUS_API_KEY) {
   console.error("Missing NEBIUS_API_KEY");
