@@ -4,6 +4,7 @@ import cors from "cors";
 import rateLimit from "express-rate-limit";
 import helmet from "helmet";
 import OpenAI from "openai";
+import { fetchGithubContext, GithubFetchError } from "./github.js";
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3002;
@@ -112,6 +113,70 @@ app.post("/explain-code", async (req, res) => {
         status === 500
           ? "An unexpected server error occurred."
           : "Unable to generate a code explanation.",
+    });
+  }
+});
+
+app.post("/explain-github", async (req, res) => {
+  try {
+    const { url, focus } = req.body ?? {};
+
+    if (typeof url !== "string" || !url.trim()) {
+      return res.status(400).json({ error: "A GitHub URL is required." });
+    }
+    if (url.length > 2048) {
+      return res.status(400).json({ error: "URL is too long." });
+    }
+
+    const safeFocus =
+      typeof focus === "string" && focus.trim()
+        ? focus.trim().slice(0, 300)
+        : "";
+
+    const { meta, promptContext } = await fetchGithubContext(url);
+
+    const systemPrompt =
+      meta.kind === "file"
+        ? "You are a helpful programming tutor. Explain the provided GitHub source file clearly in structured Markdown: its purpose, how the main parts/functions work, key dependencies, and any bugs, security concerns, or improvements."
+        : "You are a senior software architect and tutor. Explain the provided GitHub repository/folder/gist clearly in structured Markdown: what it does, tech stack, architecture & key files, how it flows end-to-end, and any notable issues or improvement ideas.";
+
+    const userPrompt = [
+      safeFocus ? `User's focus / question: ${safeFocus}\n` : "",
+      promptContext,
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const response = await client.chat.completions.create({
+      model: MODEL,
+      temperature: 0.2,
+      max_tokens: 1400,
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
+      ],
+    });
+
+    const explanation = response.choices?.[0]?.message?.content?.trim();
+    if (!explanation) {
+      return res.status(502).json({ error: "The AI service returned no explanation." });
+    }
+
+    return res.json({ explanation, meta });
+  } catch (err) {
+    if (err instanceof GithubFetchError) {
+      return res.status(err.status).json({ error: err.message });
+    }
+    console.error("GitHub Explain API Error:", err?.message || err);
+    const status =
+      typeof err?.status === "number" && err.status >= 400 && err.status < 600
+        ? err.status
+        : 500;
+    return res.status(status).json({
+      error:
+        status === 500
+          ? "An unexpected server error occurred."
+          : "Unable to generate a GitHub explanation.",
     });
   }
 });
